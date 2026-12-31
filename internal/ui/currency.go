@@ -7,6 +7,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/viper"
 
@@ -109,4 +110,13 @@ func missingCurrencies(parts ...domain.Amounts) []string {
 
 func missingRatesWarning(missing []string) string {
 	return "No exchange rate for " + strings.Join(missing, ", ") + "; shown separately"
+}
+
+// cachedRatesWarning tells the user the exchange rate refresh failed and the
+// cached rates are in use.
+func cachedRatesWarning(updated time.Time) string {
+	if updated.IsZero() {
+		return "Exchange rates unavailable, using cached rates"
+	}
+	return "Exchange rates unavailable, using cached rates from " + updated.Format("2006-01-02")
 }

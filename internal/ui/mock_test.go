@@ -45,6 +45,10 @@ type mockAPI struct {
 	expense    domain.Amounts
 	rates      domain.ExchangeRates
 
+	ratesStale   bool
+	ratesFailed  bool
+	ratesUpdated time.Time
+
 	created      []domain.TransactionRequest
 	updated      []domain.TransactionRequest
 	deleted      []string
@@ -92,11 +96,13 @@ func (m *mockAPI) DefaultCurrency() string { return "USD" }
 func (m *mockAPI) ExchangeRates() domain.ExchangeRates {
 	return m.rates
 }
-func (m *mockAPI) DefaultAccountID() string   { return "10" }
-func (m *mockAPI) Location() *time.Location   { return m.loc }
-func (m *mockAPI) TimeoutSeconds() int        { return 1 }
-func (m *mockAPI) UpdateAccounts() error      { return nil }
-func (m *mockAPI) Accounts() []domain.Account { return m.accounts }
+func (m *mockAPI) RatesFailed() bool             { return m.ratesFailed }
+func (m *mockAPI) RatesStale() (time.Time, bool) { return m.ratesUpdated, m.ratesStale }
+func (m *mockAPI) DefaultAccountID() string      { return "10" }
+func (m *mockAPI) Location() *time.Location      { return m.loc }
+func (m *mockAPI) TimeoutSeconds() int           { return 1 }
+func (m *mockAPI) UpdateAccounts() error         { return nil }
+func (m *mockAPI) Accounts() []domain.Account    { return m.accounts }
 func (m *mockAPI) CreateAccount(name string, _ domain.AccountCategory, _ string) error {
 	m.newAccounts = append(m.newAccounts, name)
 	return nil

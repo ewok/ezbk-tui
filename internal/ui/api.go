@@ -21,6 +21,12 @@ type CurrencyAPI interface {
 	ExchangeRates() domain.ExchangeRates
 }
 
+// RatesStatusAPI reports whether rates come from the cache after a failed refresh.
+type RatesStatusAPI interface {
+	RatesStale() (updated time.Time, stale bool)
+	RatesFailed() bool
+}
+
 type AccountsAPI interface {
 	CurrencyAPI
 	UpdateAccounts() error
@@ -52,6 +58,7 @@ type TagsAPI interface {
 
 type SummaryAPI interface {
 	CurrencyAPI
+	RatesStatusAPI
 	StatsAPI
 	NetWorth() (assets, liabilities domain.Amounts)
 	PeriodIncome() domain.Amounts

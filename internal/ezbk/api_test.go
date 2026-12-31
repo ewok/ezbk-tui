@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -135,7 +136,7 @@ func (fs *fakeServer) last(path string) *recordedRequest {
 func newTestApi(t *testing.T) (*Api, *fakeServer) {
 	t.Helper()
 	fs, srv := newFakeServer(t)
-	api, err := NewApi(Config{ApiUrl: srv.URL, Token: "secret", Timezone: "Europe/Berlin", TimeoutSeconds: 5})
+	api, err := NewApi(Config{ApiUrl: srv.URL, Token: "secret", Timezone: "Europe/Berlin", TimeoutSeconds: 5, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("NewApi: %v", err)
 	}
@@ -197,7 +198,7 @@ func TestNewApi_ProfileAndHeaders(t *testing.T) {
 
 func TestNewApi_Unauthorized(t *testing.T) {
 	_, srv := newFakeServer(t)
-	_, err := NewApi(Config{ApiUrl: srv.URL, Token: "wrong"})
+	_, err := NewApi(Config{ApiUrl: srv.URL, Token: "wrong", CacheDir: t.TempDir()})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != 202001 {
 		t.Fatalf("err = %v, want APIError 202001", err)
@@ -337,7 +338,7 @@ func TestPeriodStats(t *testing.T) {
 func TestNewApi_RatesFailureDoesNotBlockConnect(t *testing.T) {
 	fs, srv := newFakeServer(t)
 	fs.override["/api/v1/exchange_rates/latest.json"] = `{"success":false,"errorCode":500,"errorMessage":"boom"}`
-	api, err := NewApi(Config{ApiUrl: srv.URL, Token: "secret", TimeoutSeconds: 5})
+	api, err := NewApi(Config{ApiUrl: srv.URL, Token: "secret", TimeoutSeconds: 5, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("NewApi must succeed without rates: %v", err)
 	}
@@ -509,5 +510,93 @@ func TestAPIErrorOnBadJSON(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || !strings.Contains(apiErr.Message, "oops") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+const ratesFailJSON = `{"success":false,"errorCode":200005,"errorMessage":"failed to request third party api"}`
+
+func TestRatesCache_FallbackAcrossRestart(t *testing.T) {
+	fs, srv := newFakeServer(t)
+	dir := t.TempDir()
+	cfg := Config{ApiUrl: srv.URL, Token: "secret", TimeoutSeconds: 5, CacheDir: dir}
+
+	first, err := NewApi(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stale := first.RatesStale(); stale {
+		t.Error("fresh rates must not be stale")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("cache files = %d, want 1", len(entries))
+	}
+	if info, _ := entries[0].Info(); info.Mode().Perm() != 0o600 {
+		t.Errorf("cache mode = %v", info.Mode().Perm())
+	}
+
+	fs.mu.Lock()
+	fs.override["/api/v1/exchange_rates/latest.json"] = ratesFailJSON
+	fs.mu.Unlock()
+
+	second, err := NewApi(cfg)
+	if err != nil {
+		t.Fatalf("NewApi must succeed with a failing rate provider: %v", err)
+	}
+	updated, stale := second.RatesStale()
+	if !stale || updated.Unix() != 1791226800 {
+		t.Errorf("RatesStale = %v, %v", updated, stale)
+	}
+	if got, ok := second.ExchangeRates().Convert(10000, "EUR", "USD"); !ok || got != 11206 {
+		t.Errorf("EUR->USD = %d, %v", got, ok)
+	}
+
+	fs.mu.Lock()
+	delete(fs.override, "/api/v1/exchange_rates/latest.json")
+	fs.mu.Unlock()
+	if err := second.UpdateExchangeRates(); err != nil {
+		t.Fatal(err)
+	}
+	if _, stale := second.RatesStale(); stale {
+		t.Error("stale must reset after a successful refresh")
+	}
+}
+
+func TestRatesCache_Unusable(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, dir, url string)
+	}{
+		{"no cache", func(*testing.T, string, string) {}},
+		{"corrupt file", func(t *testing.T, dir, url string) {
+			c := newRateCache(dir, url)
+			if err := os.WriteFile(c.path, []byte("{nope"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"other server", func(t *testing.T, dir, _ string) {
+			other := newRateCache(dir, "https://other.example.com")
+			if err := other.save("USD", time.Unix(1, 0), map[string]string{"EUR": "0.9"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fs, srv := newFakeServer(t)
+			fs.override["/api/v1/exchange_rates/latest.json"] = ratesFailJSON
+			dir := t.TempDir()
+			tt.setup(t, dir, srv.URL)
+			api, err := NewApi(Config{ApiUrl: srv.URL, Token: "secret", TimeoutSeconds: 5, CacheDir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !api.ExchangeRates().IsEmpty() {
+				t.Error("rates must be empty")
+			}
+			if _, stale := api.RatesStale(); stale {
+				t.Error("must not be stale without rates")
+			}
+		})
 	}
 }

@@ -21,7 +21,7 @@ func integrationApi(t *testing.T) *Api {
 	if url == "" || token == "" {
 		t.Skip("EZBK_API_URL and EZBK_TOKEN environment variables required")
 	}
-	api, err := NewApi(Config{ApiUrl: url, Token: token, Timezone: os.Getenv("EZBK_TIMEZONE"), TimeoutSeconds: 15})
+	api, err := NewApi(Config{ApiUrl: url, Token: token, Timezone: os.Getenv("EZBK_TIMEZONE"), TimeoutSeconds: 15, CacheDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("NewApi: %v", err)
 	}
@@ -39,7 +39,14 @@ func TestIntegration_ReadAll(t *testing.T) {
 		{"tags", api.UpdateTags},
 		{"templates", api.UpdateTemplates},
 		{"period stats", api.UpdatePeriodStats},
-		{"exchange rates", api.UpdateExchangeRates},
+		{"exchange rates", func() error {
+			err := api.UpdateExchangeRates()
+			if updated, stale := api.RatesStale(); err != nil && stale {
+				t.Logf("rates provider down, using cached rates from %s: %v", updated.Format("2006-01-02"), err)
+				return nil
+			}
+			return err
+		}},
 	}
 	for _, s := range steps {
 		t.Run(s.name, func(t *testing.T) {

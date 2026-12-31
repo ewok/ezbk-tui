@@ -39,6 +39,9 @@ type Api struct {
 	templates      []*templateInfo
 	stats          PeriodStats
 	rates          domain.ExchangeRates
+	ratesStale     bool
+	ratesFailed    bool
+	ratesCache     *rateCache
 }
 
 // NewApi connects to ezBookkeeping, verifies the token and sets the period to the current month.
@@ -47,10 +50,10 @@ func NewApi(cfg Config) (*Api, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newApiWithClient(client, cfg.TimeoutSeconds)
+	return newApiWithClient(client, cfg.TimeoutSeconds, newRateCache(cfg.CacheDir, cfg.ApiUrl))
 }
 
-func newApiWithClient(client *Client, timeout int) (*Api, error) {
+func newApiWithClient(client *Client, timeout int, cache *rateCache) (*Api, error) {
 	a := &Api{
 		client:         client,
 		timeout:        timeout,
@@ -59,6 +62,7 @@ func newApiWithClient(client *Client, timeout int) (*Api, error) {
 		categoryByID:   map[string]domain.Category{},
 		tagByID:        map[string]domain.Tag{},
 		stats:          newPeriodStats(),
+		ratesCache:     cache,
 	}
 	now := time.Now().In(client.Location())
 	a.SetPeriod(now.Year(), now.Month())

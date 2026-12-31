@@ -57,6 +57,9 @@ type modelSummary struct {
 	styles    Styles
 	converted bool
 	warned    string // last missing-rate set we warned about
+	// ratesWarned is true while the "using cached rates" warning for the
+	// current outage has been shown; it resets once rates are fresh again.
+	ratesWarned bool
 }
 
 func newModelSummary(api SummaryAPI) modelSummary {
@@ -112,6 +115,18 @@ func (m modelSummary) rebuild() (tea.Model, tea.Cmd) {
 	items, missing := summaryItems(m.api, m.styles, m.converted)
 	m.list.SetWidth(summaryWidth(items))
 	cmds := []tea.Cmd{m.list.SetItems(items), tea.WindowSize()}
+	updated, stale := m.api.RatesStale()
+	switch {
+	case !stale && !m.api.RatesFailed():
+		m.ratesWarned = false
+	case !m.ratesWarned:
+		m.ratesWarned = true
+		if stale {
+			cmds = append(cmds, notify.NotifyWarn(cachedRatesWarning(updated)))
+		} else {
+			cmds = append(cmds, notify.NotifyWarn("Exchange rates unavailable, totals are not converted"))
+		}
+	}
 	if m.api.ExchangeRates().IsEmpty() {
 		return m, tea.Sequence(cmds...)
 	}

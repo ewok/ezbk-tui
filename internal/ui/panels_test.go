@@ -7,6 +7,7 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
@@ -544,5 +545,53 @@ func TestTemplatesModel_Select(t *testing.T) {
 	}
 	if got := m.list.Items()[0].(templateItem).Description(); got != "← 3.50 USD · Wallet · Food / Groceries" {
 		t.Errorf("description = %q", got)
+	}
+}
+
+func TestSummary_CachedRatesWarnOncePerOutage(t *testing.T) {
+	api := newMockAPI()
+	m := newModelSummary(api)
+	updated := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	steps := []struct {
+		name  string
+		stale bool
+		warns bool
+	}{
+		{"fresh", false, false},
+		{"first failure", true, true},
+		{"still failing", true, false},
+		{"recovered", false, false},
+		{"second outage", true, true},
+	}
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			api.ratesStale, api.ratesUpdated = s.stale, updated
+			before := m.ratesWarned
+			next, _ := m.rebuild()
+			m = next.(modelSummary)
+			if s.warns != (m.ratesWarned && !before) {
+				t.Errorf("warned = %v, want %v", m.ratesWarned && !before, s.warns)
+			}
+			if m.ratesWarned != s.stale {
+				t.Errorf("ratesWarned = %v, want %v", m.ratesWarned, s.stale)
+			}
+		})
+	}
+}
+
+func TestCachedRatesWarning(t *testing.T) {
+	got := cachedRatesWarning(time.Date(2026, 10, 20, 5, 0, 0, 0, time.UTC))
+	if want := "Exchange rates unavailable, using cached rates from 2026-10-20"; got != want {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSummary_NoRatesWarns(t *testing.T) {
+	api := newMockAPI()
+	api.ratesFailed = true
+	m := newModelSummary(api)
+	next, _ := m.rebuild()
+	if !next.(modelSummary).ratesWarned {
+		t.Error("expected warning when refresh failed without cache")
 	}
 }

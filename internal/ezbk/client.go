@@ -25,6 +25,8 @@ type Config struct {
 	Token          string
 	Timezone       string
 	TimeoutSeconds int
+	// CacheDir is where exchange rates are cached; empty uses the user cache dir.
+	CacheDir string
 }
 
 // APIError is an error returned by the ezBookkeeping API envelope.
