@@ -56,7 +56,9 @@ func (a *Api) CreateTag(name string) error {
 // UpdateTemplates reloads normal (non scheduled) transaction templates.
 func (a *Api) UpdateTemplates() error {
 	var infos []*templateInfo
-	params := url.Values{"templateType": {"1"}}
+	// ezBookkeeping 2.2.0 renamed the query parameter to template_type; send
+	// both so older servers keep working (unknown parameters are ignored).
+	params := url.Values{"template_type": {"1"}, "templateType": {"1"}}
 	if err := a.client.get("transaction/templates/list.json", params, &infos); err != nil {
 		return fmt.Errorf("failed to load templates: %w", err)
 	}

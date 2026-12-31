@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -494,8 +495,8 @@ func TestTagsAndTemplates(t *testing.T) {
 	if err := api.UpdateTemplates(); err != nil {
 		t.Fatal(err)
 	}
-	if fs.last("/api/v1/transaction/templates/list.json").Query["templateType"][0] != "1" {
-		t.Error("templateType=1 expected")
+	if q := url.Values(fs.last("/api/v1/transaction/templates/list.json").Query); q.Get("template_type") != "1" || q.Get("templateType") != "1" {
+		t.Errorf("template_type=1 and templateType=1 expected, got %v", q)
 	}
 	tpls := api.Templates()
 	if len(tpls) != 1 || tpls[0].Name != "Coffee" || tpls[0].Transaction.Source.Name != "Wallet" || tpls[0].Transaction.SourceAmount != 350 {
