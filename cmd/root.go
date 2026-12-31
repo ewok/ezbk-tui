@@ -98,15 +98,18 @@ var initConfigCmd = &cobra.Command{
 		initViper.Set("ezbk.api_url", viper.GetString("ezbk.api_url"))
 		initViper.Set("ezbk.token", viper.GetString("ezbk.token"))
 		initViper.Set("ezbk.timezone", viper.GetString("ezbk.timezone"))
-		initViper.SetConfigFile("./config.yaml")
+		initViper.Set("timeout", viper.GetInt("timeout"))
+		initViper.Set("logging.debug", false)
+		initViper.Set("logging.file", "")
+		initViper.Set("ui.full_view", false)
+		initViper.Set("ui.convert_totals", true)
+		initViper.SetConfigPermissions(0600)
 
-		if err := initViper.SafeWriteConfig(); err != nil {
-			var exists viper.ConfigFileAlreadyExistsError
-			if errors.As(err, &exists) {
-				return err
-			}
+		const path = "./config.yaml"
+		if err := initViper.SafeWriteConfigAs(path); err != nil {
+			return fmt.Errorf("failed to create %s: %w", path, err)
 		}
-		fmt.Println("Configuration file created at:", initViper.ConfigFileUsed())
+		cmd.Println("Configuration file created at:", path)
 		return nil
 	},
 }
