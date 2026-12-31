@@ -25,8 +25,46 @@ var tokenTypeNames = map[int]string{
 	8: "API",
 }
 
-// tokenType extracts the ezBookkeeping token type from the JWT payload (without verifying it).
+// textualTokenTypes maps the type segment of the ezBookkeeping >= 2.2.0 token
+// format ("ebk-<type>[.<derived>]-<payload>") to the numeric token type.
+var textualTokenTypes = map[string]int{
+	"tk":     1,
+	"2fa":    2,
+	"vfy":    3,
+	"rst":    4,
+	"mcp":    5,
+	"olk":    6,
+	"oauth2": 7,
+	"ak":     8,
+}
+
+// tokenType extracts the ezBookkeeping token type without verifying the token.
+// It understands the textual format (>= 2.2.0) and legacy JWT tokens.
 func tokenType(token string) (int, bool) {
+	if t, ok := textualTokenType(token); ok {
+		return t, true
+	}
+	return jwtTokenType(token)
+}
+
+func textualTokenType(token string) (int, bool) {
+	parts := strings.Split(token, "-")
+	if len(parts) != 3 || parts[0] != "ebk" {
+		return 0, false
+	}
+	name, _, _ := strings.Cut(parts[1], ".")
+	t, ok := textualTokenTypes[name]
+	return t, ok
+}
+
+// isLegacyToken reports whether the token uses the JWT format, which
+// ezBookkeeping deprecated in 2.2.0 and drops in 2.3.0.
+func isLegacyToken(token string) bool {
+	_, ok := jwtTokenType(token)
+	return ok
+}
+
+func jwtTokenType(token string) (int, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return 0, false

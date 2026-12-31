@@ -70,6 +70,10 @@ func newApiWithClient(client *Client, timeout int, cache *rateCache) (*Api, erro
 	if err := a.UpdateProfile(); err != nil {
 		return nil, explainAuthError(err, client.token, client.apiTokensEnabled())
 	}
+	if isLegacyToken(client.token) {
+		zap.L().Warn("the configured token uses the legacy JWT format, which ezBookkeeping 2.3.0 no longer accepts; " +
+			"generate a new API token (with an expiration date) in User Settings -> Security")
+	}
 	// Load rates up front so the first summary render can convert totals.
 	if err := a.UpdateExchangeRates(); err != nil {
 		zap.L().Warn("exchange rates not loaded at startup", zap.Error(err))
